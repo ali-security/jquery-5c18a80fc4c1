@@ -1103,6 +1103,28 @@ test("jQuery.extend(Object, Object)", function() {
 	deepEqual( options2, options2Copy, "Check if not modified: options2 must not be modified" );
 });
 
+test("jQuery.extend( true, ... ) Object.prototype pollution", function() {
+	expect( 1 );
+
+	jQuery.extend( true, {}, JSON.parse( "{\"__proto__\": {\"devMode\": true}}" ) );
+	ok( !( "devMode" in {} ), "Object.prototype not polluted" );
+});
+
+test("jQuery.extend( ... ) __proto__ keys are not copied", function() {
+	expect( 3 );
+
+	var shallow, nested;
+
+	jQuery.extend( true, {}, JSON.parse( "{\"a\": {\"__proto__\": {\"nestedDevMode\": true}}}" ) );
+	ok( !( "nestedDevMode" in {} ), "Object.prototype not polluted through a nested __proto__ key" );
+
+	shallow = jQuery.extend( {}, JSON.parse( "{\"__proto__\": {\"shallowDevMode\": true}}" ) );
+	ok( !( "shallowDevMode" in shallow ), "Shallow extend does not replace the target prototype" );
+
+	nested = jQuery.extend( true, {}, JSON.parse( "{\"a\": {\"b\": 1}, \"__proto__\": {\"deepDevMode\": true}}" ) );
+	deepEqual( nested, { a: { b: 1 } }, "Other keys are still copied" );
+});
+
 test("jQuery.each(Object,Function)", function() {
 	expect( 23 );
 
