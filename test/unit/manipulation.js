@@ -2436,3 +2436,80 @@ test( "Make sure jQuery.fn.remove can work on elements in documentFragment", 1, 
 
 	equal( fragment.childNodes.length, 0, "div element was removed from documentFragment" );
 });
+
+test( "<option> and <optgroup> are parsed the way a sanitizer parsed them (CVE-2020-11023)", function() {
+	var htmlStrings = [
+		"<option><style></option></select><b>unsafe</b></style>",
+		"<optgroup><style></optgroup></select><b>unsafe</b></style>",
+		"<option><input></option>",
+		"<optgroup><input></optgroup>"
+	];
+
+	expect( htmlStrings.length * 3 );
+
+	jQuery.each( htmlStrings, function( i, html ) {
+		var expected,
+			reference = document.createElement( "div" );
+
+		// Sanitizers parse the markup outside of any <select>
+		reference.innerHTML = html;
+		expected = reference.innerHTML;
+
+		// Support: IE<=9
+		// IE<=9 drops <option> tags outside of a <select>, so they still get wrapped there
+		if ( jQuery.support.option === false ) {
+			ok( true, "<option> outside of <select> is not supported; skipping jQuery( html ): " + html );
+			ok( true, "<option> outside of <select> is not supported; skipping .append( html ): " + html );
+			ok( true, "<option> outside of <select> is not supported; skipping .html( html ): " + html );
+			return;
+		}
+
+		equal( jQuery( "<div/>" ).append( jQuery( html ) ).html(), expected, "jQuery( html ): " + html );
+		equal( jQuery( "<div/>" ).append( html ).html(), expected, ".append( html ): " + html );
+		equal( jQuery( "<div/>" ).html( html ).html(), expected, ".html( html ): " + html );
+	});
+});
+
+test( "Sanitized HTML with <option> or <optgroup> doesn't get unsanitized (CVE-2020-11023)", function() {
+	var container,
+		counter = 0,
+		executed = {},
+		checks = [];
+
+	Globals.register( "xss" );
+	window.xss = function( id ) {
+		executed[ id ] = true;
+	};
+
+	container = jQuery( "<div/>" ).appendTo( "#qunit-fixture" );
+
+	function check( method, template ) {
+		var id = counter++,
+			htmlString = template.replace( "ID", id ),
+			div = jQuery( "<div/>" ).appendTo( container );
+
+		if ( method === "jQuery" ) {
+			jQuery( htmlString ).appendTo( div );
+		} else {
+			div[ method ]( htmlString );
+		}
+
+		checks.push( { id: id, message: method + ", input: " + htmlString } );
+	}
+
+	// Thanks to Masato Kinugawa from Cure53 for providing the <option> test case
+	jQuery.each( [ "html", "append", "jQuery" ], function( i, method ) {
+		check( method, "<option><style></option></select><img src=url404 onerror=xss(ID)></style>" );
+		check( method, "<optgroup><style></optgroup></select><img src=url404 onerror=xss(ID)></style>" );
+	});
+
+	expect( checks.length );
+
+	stop();
+	setTimeout(function() {
+		jQuery.each( checks, function( i, item ) {
+			ok( !executed[ item.id ], "Insecure code wasn't executed, " + item.message );
+		});
+		start();
+	}, 1000 );
+});
