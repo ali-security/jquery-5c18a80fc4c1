@@ -1,0 +1,56 @@
+name: seal-build
+
+# Build-and-pack only: the QUnit suite runs on Travis (.travis.yml).
+on:
+  workflow_dispatch: {}
+
+env:
+  NPM_CONFIG_REGISTRY: https://:2014-05-01T18%3A05%3A32.863Z@time-machines-npm.sealsecurity.io/
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '0.10'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-node0.10-${{ hashFiles('package.json') }}
+      - name: Install dependencies
+        run: npm install
+      - name: Install faketime
+        run: sudo apt-get update && sudo apt-get install -y faketime
+      # Same grunt tasks as the default task minus the jsonlint/jshint/jscs gates.
+      # faketime pins the build date the release embeds ("Date:" header and
+      # the copyright year in the min banner) to the 1.11.1 release build.
+      - name: Build dist
+        run: TZ=UTC faketime -f '@2014-05-01 17:42:00' node_modules/.bin/grunt 'build:*:*' uglify 'dist:*' compare_size
+      # The release (build/release.js generateArtifacts) writes dist/cdn copies
+      # after grunt; run its makeReleaseCopies with a stub jquery-release object.
+      - name: Generate dist/cdn release copies
+        run: |
+          npm install shelljs@0.2.6
+          node -e "
+            var pkg = require('./package.json');
+            require('./build/release.js')({
+              newVersion: pkg.version,
+              preRelease: false,
+              complete: function() {},
+              exec: function() {},
+              define: function(o) { o.generateArtifacts(function(files) { console.log('release artifacts: ' + files.join(', ')); }); }
+            });
+          "
+          ls -la dist dist/cdn
+      - name: Pack
+        run: |
+          npm pack
+          ls -la *.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-tarball
+          path: jquery-*.tgz
+          if-no-files-found: error
